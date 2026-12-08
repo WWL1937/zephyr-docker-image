@@ -1,0 +1,105 @@
+name: Zephyr Docker Build (x86 QEMU)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Get latest Zephyr version
+        id: zephyr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ZEPHYR_VERSION=$(curl -sf -H "Authorization: Bearer ${GH_TOKEN}" \
+            https://api.github.com/repos/zephyrproject-rtos/zephyr/releases/latest \
+            | grep '"tag_name"' | head -1 | sed 's/.*"tag_name": *"\(.*\)".*/\1/')
+          if [ -z "$ZEPHYR_VERSION" ]; then
+            echo "Failed to resolve latest Zephyr version" >&2
+            exit 1
+          fi
+          echo "version=${ZEPHYR_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${ZEPHYR_VERSION}-x86-qemu" >> "$GITHUB_OUTPUT"
+
+      - name: Check if already built
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.zephyr.outputs.tag }}
+        run: |
+          HTTP_CODE=$(curl -sS -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/${RELEASE_TAG}")
+          case "$HTTP_CODE" in
+            200) echo "skip=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "skip=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Release lookup failed: HTTP ${HTTP_CODE}" >&2; exit 1 ;;
+          esac
+
+      - name: Set up Docker Buildx
+        if: steps.check.outputs.skip == 'false'
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build Docker image
+        if: steps.check.outputs.skip == 'false'
+        env:
+          GH_TOKEN_SECRET: ${{ secrets.GITHUB_TOKEN }}
+          ZEPHYR_VERSION: ${{ steps.zephyr.outputs.version }}
+        run: |
+          docker build \
+            --secret id=gh_token,env=GH_TOKEN_SECRET \
+            --build-arg TOOLCHAIN=x86_64-zephyr-elf \
+            --build-arg ZEPHYR_VERSION="$ZEPHYR_VERSION" \
+            -t "zephyr-sdk-x86-qemu:${ZEPHYR_VERSION}" .
+
+      - name: Build and run the QEMU sample
+        if: steps.check.outputs.skip == 'false'
+        env:
+          ZEPHYR_VERSION: ${{ steps.zephyr.outputs.version }}
+        run: |
+          docker run --rm --user user --workdir /opt/zephyrproject/zephyr --entrypoint /bin/sh \
+            "zephyr-sdk-x86-qemu:${ZEPHYR_VERSION}" -ec '
+              west build -b qemu_x86 "$ZEPHYR_BASE/samples/hello_world" -d /tmp/qemu-build
+              status=0
+              timeout 30s west build -d /tmp/qemu-build -t run > /tmp/qemu.log 2>&1 || status=$?
+              cat /tmp/qemu.log
+              [ "$status" -eq 0 ] || [ "$status" -eq 124 ]
+              grep -F "Hello World! qemu_x86" /tmp/qemu.log
+            '
+
+      - name: Export and split image
+        if: steps.check.outputs.skip == 'false'
+        env:
+          ZEPHYR_VERSION: ${{ steps.zephyr.outputs.version }}
+        run: |
+          mkdir -p ./release-parts
+          docker save "zephyr-sdk-x86-qemu:${ZEPHYR_VERSION}" \
+            | gzip \
+            | split -b 1024m --numeric-suffixes=1 --suffix-length=2 - ./release-parts/zephyr-sdk-x86-qemu.tar.gz.part
+          ls -lh ./release-parts/
+
+      - name: Create GitHub Release and upload artifact
+        if: steps.check.outputs.skip == 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.zephyr.outputs.tag }}
+          name: "Zephyr SDK Docker Image ${{ steps.zephyr.outputs.version }} (x86 QEMU)"
+          body: |
+            ## Zephyr Docker Image — ${{ steps.zephyr.outputs.version }} (x86 QEMU, `x86_64-zephyr-elf` toolchain)
+
+            Download all `zephyr-sdk-x86-qemu.tar.gz.part*` files into the same directory and merge them before importing into Docker.
+
+            Linux / macOS:
+            cat zephyr-sdk-x86-qemu.tar.gz.part* > zephyr-sdk-x86-qemu.tar.gz
+
+            Windows (PowerShell):
+            Get-Content zephyr-sdk-x86-qemu.tar.gz.part* -AsByteStream | Set-Content zephyr-sdk-x86-qemu.tar.gz -AsByteStream
+          files: ./release-parts/zephyr-sdk-x86-qemu.tar.gz.part*
+          make_latest: true
