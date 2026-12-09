@@ -6,12 +6,8 @@
 		},
 		{
 			"name": "SDK",
-			"path": "../zephyrproject"
+			"path": "/opt/zephyrproject"
 		},
-		{
-			"name": "note",
-			"path": "../note"
-		}
 	],
 	"settings": {
 		"files.exclude": {

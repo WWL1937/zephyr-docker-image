@@ -36,6 +36,10 @@ case "$1" in
         check_venv
         west flash -d "$BUILD_DIR"
         ;;
+    run)
+        check_venv
+        west build -d "$BUILD_DIR" -t run
+        ;;
     menuconfig)
         check_venv
         west build -d "$BUILD_DIR" -t menuconfig
@@ -51,6 +55,7 @@ case "$1" in
         echo -e "  ${GREEN}build${NC}        Build the project"
         echo -e "  ${GREEN}rebuild${NC}      Clean and rebuild the project"
         echo -e "  ${GREEN}flash${NC}        Flash the built firmware"
+        echo -e "  ${GREEN}run${NC}          Run the built QEMU firmware"
         echo -e "  ${GREEN}menuconfig${NC}   Open the menuconfig UI"
         echo -e "  ${GREEN}diff_config${NC}  Diff old and new .config"
         echo -e "  ${GREEN}clean${NC}        Remove the build directory"
