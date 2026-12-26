@@ -2,16 +2,22 @@
 
 This is a Docker image based on Ubuntu 24.04 with a complete [Zephyr RTOS](https://zephyrproject.org/) development environment pre-installed, including the west build tool, a Zephyr SDK toolchain, and all required dependencies. The images are automatically built and published to GitHub Releases whenever a new Zephyr version is released, so you always have an up-to-date environment ready to use.
 
-Four variants are built from the same Dockerfile, each with its own workflow, differing only in the Zephyr SDK toolchain installed (build argument TOOLCHAIN):
+Two variants are built from the same Dockerfile, each with its own workflow, differing only in the Zephyr SDK toolchain installed (build argument TOOLCHAIN):
 
 | Variant         | Workflow                                   | TOOLCHAIN build arg                 | Release tag            |
 | --------------- | ------------------------------------------ | ----------------------------------- | ---------------------- |
 | ARM             | .github/workflows/build-arm.yml            | arm-zephyr-eabi (default)           | VERSION-arm            |
 | Xtensa ESP32-S3 | .github/workflows/build-xtensa-esp32s3.yml | xtensa-espressif_esp32s3_zephyr-elf | VERSION-xtensa-esp32s3 |
-| RISC-V          | .github/workflows/build-riscv.yml          | riscv64-zephyr-elf                  | VERSION-riscv          |
-| x86 QEMU        | .github/workflows/build-x86-qemu.yml       | x86_64-zephyr-elf                   | VERSION-x86-qemu       |
 
-Local build example: docker build --build-arg TOOLCHAIN=riscv64-zephyr-elf -t zephyr-sdk-riscv:v4.5.0 .
+Local build examples:
+
+```bash
+# ARM
+docker build --build-arg TOOLCHAIN=arm-zephyr-eabi -t zephyr-sdk-arm:v4.5.1 .
+
+# Xtensa ESP32-S3
+docker build --build-arg TOOLCHAIN=xtensa-espressif_esp32s3_zephyr-elf -t zephyr-sdk-xtensa-esp32s3:v4.5.1 .
+```
 
 What's Included
 
@@ -50,16 +56,18 @@ Do not let several containers share one host folder: the entrypoint changes the 
 
 ## Import from GitHub Release
 
-Each release contains the Docker image split into multiple 1 GB parts (artifact name depends on the variant, e.g. zephyr-sdk-arm.tar.gz.part*, zephyr-sdk-xtensa-esp32s3.tar.gz.part*, zephyr-sdk-riscv.tar.gz.part*, zephyr-sdk-x86-qemu.tar.gz.part*). Download all parts for your chosen variant from the [Releases](../../releases) page into the same directory, then follow the steps below.
+Each release contains the Docker image split into multiple 1 GB parts (artifact name depends on the variant, e.g. zephyr-sdk-arm.tar.gz.part*, zephyr-sdk-xtensa-esp32s3.tar.gz.part*). Download all parts for your chosen variant from the [Releases](../../releases) page into the same directory, then follow the steps below.
 
 Linux / macOS
 
 ```bash
-# Merge parts into a single archive (example: ARM variant)
+# ARM: merge parts and import
 cat zephyr-sdk-arm.tar.gz.part* > zephyr-sdk-arm.tar.gz
-
-# Import into Docker
 docker load < zephyr-sdk-arm.tar.gz
+
+# Xtensa ESP32-S3: merge parts and import
+cat zephyr-sdk-xtensa-esp32s3.tar.gz.part* > zephyr-sdk-xtensa-esp32s3.tar.gz
+docker load < zephyr-sdk-xtensa-esp32s3.tar.gz
 ```
 
 ## Start container
@@ -69,7 +77,7 @@ docker-compose.yml
 ```yaml
 services:
   zephyr:
-    image: ${IMAGE:-zephyr-sdk-arm:v4.5.0}
+    image: ${IMAGE:-zephyr-sdk-arm:v4.5.1}
     container_name: zephyr-${DEV_NAME:?set DEV_NAME in .env}
     environment:
       USER_PASSWORD: ${USER_PASSWORD:-user}
@@ -81,17 +89,17 @@ services:
     volumes:
       - ${WORKSPACE_DIR:?set WORKSPACE_DIR in .env}:/home/user/workspace
       - /dev:/dev                       # expose host devices (serial, debug probes)
-          device_cgroup_rules:
-            - 'c 166:* rmw'   # ttyACM (USB CDC ACM serial)
-            - 'c 188:* rmw'   # ttyUSB (USB-to-serial adapters)
-            - 'c 189:* rmw'   # USB devices (/dev/bus/usb, debug probes)
+    device_cgroup_rules:
+      - 'c 166:* rmw'   # ttyACM (USB CDC ACM serial)
+      - 'c 188:* rmw'   # ttyUSB (USB-to-serial adapters)
+      - 'c 189:* rmw'   # USB devices (/dev/bus/usb, debug probes)
     restart: unless-stopped
 ```
 
 All per-developer values come from a .env file next to docker-compose.yml. Example for developer alice:
 
 ```bash
-IMAGE=zephyr-sdk-arm:v4.5.0
+IMAGE=zephyr-sdk-arm:v4.5.1
 DEV_NAME=alice
 USER_PASSWORD=change-me
 PUID=1003
@@ -101,11 +109,13 @@ GDB_PORT=11235
 WORKSPACE_DIR=/dev_workspace/alice
 ```
 
+For Xtensa ESP32-S3, use the same compose file and set `IMAGE=zephyr-sdk-xtensa-esp32s3:v4.5.1` in `.env` instead. If `IMAGE` is unset, the compose file defaults to the ARM image.
+
 Variables
 
 | Variable      | Default (if unset)    | Description                                                                                                                  |
 | ------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| IMAGE         | zephyr-sdk-arm:v4.5.0 | Image and tag, as shown by docker images.                                                                                    |
+| IMAGE         | zephyr-sdk-arm:v4.5.1 | Image and tag, as shown by docker images; for Xtensa ESP32-S3 use zephyr-sdk-xtensa-esp32s3:v4.5.1.                          |
 | DEV_NAME      | required              | Developer name, used in the container name. Must be unique per developer.                                                    |
 | USER_PASSWORD | user                  | SSH password of user. Set your own; the default is weak.                                                                     |
 | PUID          | 1000                  | UID of user inside the container. Set to the host owner of the mounted folder (id -u) so files are owned by you on both sides. |

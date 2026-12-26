@@ -36,7 +36,7 @@ ENV PATH="/opt/zephyrproject/.venv/bin:$PATH"
 RUN python3 -m venv /opt/zephyrproject/.venv
 RUN pip install --no-cache-dir west
 
-ARG ZEPHYR_VERSION=v4.5.0
+ARG ZEPHYR_VERSION=v4.5.1
 RUN west init -m https://github.com/zephyrproject-rtos/zephyr --mr ${ZEPHYR_VERSION} /opt/zephyrproject
 WORKDIR /opt/zephyrproject
 RUN west update --narrow && \
